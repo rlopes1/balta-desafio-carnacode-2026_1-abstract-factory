@@ -23,61 +23,44 @@ namespace DesignPatternChallenge
         {
             // Problema: Switch case gigante para cada gateway
             // Quando adicionar novo gateway, precisa modificar este método
-            switch (_gateway.ToLower())
-            {
-                case "pagseguro":
-                    var pagSeguroValidator = new PagSeguroValidator();
-                    if (!pagSeguroValidator.ValidateCard(cardNumber))
-                    {
-                        Console.WriteLine("PagSeguro: Cartão inválido");
-                        return;
-                    }
-                    
-                    var pagSeguroProcessor = new PagSeguroProcessor();
-                    var pagSeguroResult = pagSeguroProcessor.ProcessTransaction(amount, cardNumber);
-                    
-                    var pagSeguroLogger = new PagSeguroLogger();
-                    pagSeguroLogger.Log($"Transação processada: {pagSeguroResult}");
-                    break;
 
-                case "mercadopago":
-                    var mercadoPagoValidator = new MercadoPagoValidator();
-                    if (!mercadoPagoValidator.ValidateCard(cardNumber))
-                    {
-                        Console.WriteLine("MercadoPago: Cartão inválido");
-                        return;
-                    }
-                    
-                    var mercadoPagoProcessor = new MercadoPagoProcessor();
-                    var mercadoPagoResult = mercadoPagoProcessor.ProcessTransaction(amount, cardNumber);
-                    
-                    var mercadoPagoLogger = new MercadoPagoLogger();
-                    mercadoPagoLogger.Log($"Transação processada: {mercadoPagoResult}");
-                    break;
-
-                case "stripe":
-                    var stripeValidator = new StripeValidator();
-                    if (!stripeValidator.ValidateCard(cardNumber))
-                    {
-                        Console.WriteLine("Stripe: Cartão inválido");
-                        return;
-                    }
-                    
-                    var stripeProcessor = new StripeProcessor();
-                    var stripeResult = stripeProcessor.ProcessTransaction(amount, cardNumber);
-                    
-                    var stripeLogger = new StripeLogger();
-                    stripeLogger.Log($"Transação processada: {stripeResult}");
-                    break;
-
-                default:
-                    throw new ArgumentException("Gateway não suportado");
-            }
+            var factory = PaymentFactoryBuilder.BuildFactory (_gateway);
+            var checkout = new CheckoutService(factory);
+            checkout.ProcessPayment(amount, cardNumber);
+            
         }
     }
 
+    //Abstract Factory
+    public interface IPaymentProviderFactory
+    {
+        IValidateService CreateValidateService();
+        IProcessService CreateProcessService();
+        ILoggerService CreateLoggerService();
+    }
+
+
+
+    //Abstract Products
+    public interface IValidateService
+    {
+        bool ValidateCard(string cardNumber);
+    }
+
+    public interface IProcessService
+    {
+        string ProcessTransaction(decimal amount, string cardNumber);
+    }
+
+    public interface ILoggerService
+    {
+        void Log(string message);
+    }
+
+
+
     // Componentes do PagSeguro
-    public class PagSeguroValidator
+    public class PagSeguroValidator : IValidateService
     {
         public bool ValidateCard(string cardNumber) 
         {
@@ -86,7 +69,7 @@ namespace DesignPatternChallenge
         }
     }
 
-    public class PagSeguroProcessor
+    public class PagSeguroProcessor : IProcessService
     {
         public string ProcessTransaction(decimal amount, string cardNumber)
         {
@@ -94,8 +77,8 @@ namespace DesignPatternChallenge
             return $"PAGSEG-{Guid.NewGuid().ToString().Substring(0, 8)}";
         }
     }
-
-    public class PagSeguroLogger
+        
+    public class PagSeguroLogger : ILoggerService
     {
         public void Log(string message)
         {
@@ -104,7 +87,7 @@ namespace DesignPatternChallenge
     }
 
     // Componentes do MercadoPago
-    public class MercadoPagoValidator
+    public class MercadoPagoValidator : IValidateService
     {
         public bool ValidateCard(string cardNumber)
         {
@@ -113,7 +96,7 @@ namespace DesignPatternChallenge
         }
     }
 
-    public class MercadoPagoProcessor
+    public class MercadoPagoProcessor : IProcessService
     {
         public string ProcessTransaction(decimal amount, string cardNumber)
         {
@@ -122,7 +105,7 @@ namespace DesignPatternChallenge
         }
     }
 
-    public class MercadoPagoLogger
+    public class MercadoPagoLogger : ILoggerService
     {
         public void Log(string message)
         {
@@ -131,7 +114,7 @@ namespace DesignPatternChallenge
     }
 
     // Componentes do Stripe
-    public class StripeValidator
+    public class StripeValidator : IValidateService
     {
         public bool ValidateCard(string cardNumber)
         {
@@ -140,7 +123,7 @@ namespace DesignPatternChallenge
         }
     }
 
-    public class StripeProcessor
+    public class StripeProcessor : IProcessService
     {
         public string ProcessTransaction(decimal amount, string cardNumber)
         {
@@ -149,11 +132,72 @@ namespace DesignPatternChallenge
         }
     }
 
-    public class StripeLogger
+    public class StripeLogger : ILoggerService
     {
         public void Log(string message)
         {
             Console.WriteLine($"[Stripe Log] {DateTime.Now}: {message}");
+        }
+    }
+
+    // Concrete Factories
+    public class PagSeguroFactory : IPaymentProviderFactory
+    {
+        public IValidateService CreateValidateService() => new PagSeguroValidator();
+        public IProcessService CreateProcessService() => new PagSeguroProcessor();
+        public ILoggerService CreateLoggerService() => new PagSeguroLogger();
+    }
+
+    public class MercadoPagoFactory : IPaymentProviderFactory
+    {
+        public IValidateService CreateValidateService() => new MercadoPagoValidator();
+        public IProcessService CreateProcessService() => new MercadoPagoProcessor();
+        public ILoggerService CreateLoggerService() => new MercadoPagoLogger();
+    }
+
+    public class StripeFactory : IPaymentProviderFactory
+    {
+        public IValidateService CreateValidateService() => new StripeValidator();
+        public IProcessService CreateProcessService() => new StripeProcessor();
+        public ILoggerService CreateLoggerService() => new StripeLogger();
+    }
+
+
+    // Factory Builder
+    public static class PaymentFactoryBuilder
+    {
+        public static IPaymentProviderFactory BuildFactory(string gateway)
+        {           
+            return gateway.ToLower() switch
+            {
+                "pagseguro" => new PagSeguroFactory(),
+                "mercadopago" => new MercadoPagoFactory(),
+                "stripe" => new StripeFactory(),
+                _ => throw new ArgumentException("Gateway não suportado")
+            };
+        }
+    }
+
+    // Serviço de checkout que utiliza a fábrica para obter os componentes do gateway
+    public class CheckoutService
+    {
+        private readonly IPaymentProviderFactory _factory;
+        public CheckoutService(IPaymentProviderFactory factory)
+        {
+            _factory = factory;
+        }
+        public void ProcessPayment(decimal amount, string cardNumber)
+        {
+            var validator = _factory.CreateValidateService();
+            if (!validator.ValidateCard(cardNumber))
+            {
+                Console.WriteLine("Cartão inválido");
+                return;
+            }
+            var processor = _factory.CreateProcessService();
+            var result = processor.ProcessTransaction(amount, cardNumber);
+            var logger = _factory.CreateLoggerService();
+            logger.Log($"Transação processada: {result}");
         }
     }
 
